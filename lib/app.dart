@@ -5,8 +5,12 @@ import 'injection_container.dart';
 import 'presentation/blocs/auth/auth_bloc.dart';
 import 'presentation/blocs/auth/auth_event.dart';
 import 'presentation/blocs/content/content_bloc.dart';
+import 'presentation/blocs/device/device_bloc.dart';
+import 'presentation/blocs/favorites/favorites_bloc.dart';
 import 'presentation/blocs/home/home_bloc.dart';
+import 'presentation/blocs/interests/interests_bloc.dart';
 import 'presentation/blocs/profile/profile_bloc.dart';
+import 'presentation/blocs/subscription/subscription_bloc.dart';
 import 'presentation/screens/splash/splash_screen.dart';
 import 'presentation/screens/auth/login_screen.dart';
 import 'presentation/screens/auth/register_screen.dart';
@@ -19,7 +23,7 @@ import 'presentation/screens/content/skits_screen.dart';
 import 'presentation/screens/content/afrimations_screen.dart';
 import 'presentation/screens/content/real_estate_screen.dart';
 import 'presentation/screens/search/search_screen.dart';
-import 'presentation/screens/library/library_screen.dart';
+import 'presentation/screens/my_list/my_list_screen.dart';
 import 'presentation/screens/account/account_screen.dart';
 
 class UbiqEntApp extends StatelessWidget {
@@ -34,6 +38,18 @@ class UbiqEntApp extends StatelessWidget {
         ),
         BlocProvider(
           create: (_) => sl<ProfileBloc>(),
+        ),
+        BlocProvider(
+          create: (_) => sl<InterestsBloc>(),
+        ),
+        BlocProvider(
+          create: (_) => sl<FavoritesBloc>(),
+        ),
+        BlocProvider(
+          create: (_) => sl<DeviceBloc>(),
+        ),
+        BlocProvider(
+          create: (_) => sl<SubscriptionBloc>(),
         ),
         BlocProvider(
           create: (_) => sl<ContentBloc>(),
@@ -61,7 +77,7 @@ class UbiqEntApp extends StatelessWidget {
           '/afrimations': (context) => const AfrimationsScreen(),
           '/real-estate': (context) => const RealEstateScreen(),
           '/search': (context) => const SearchScreen(),
-          '/library': (context) => const LibraryScreen(),
+          '/my-list': (context) => const MyListScreen(),
           '/account': (context) => const AccountScreen(),
         },
       ),

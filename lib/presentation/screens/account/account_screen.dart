@@ -6,6 +6,12 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/responsive_utils.dart';
 import '../../blocs/auth/auth_bloc.dart';
 import '../../blocs/auth/auth_state.dart';
+import '../../blocs/device/device_bloc.dart';
+import '../../blocs/device/device_event.dart';
+import '../../blocs/device/device_state.dart';
+import '../../blocs/subscription/subscription_bloc.dart';
+import '../../blocs/subscription/subscription_event.dart';
+import '../../blocs/subscription/subscription_state.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key});
@@ -21,8 +27,9 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    // Don't trigger auth check - just use current state
-    // Auth is already checked on app startup
+    // Load devices and subscription data
+    context.read<DeviceBloc>().add(DeviceLoadRequested());
+    context.read<SubscriptionBloc>().add(SubscriptionLoadRequested());
   }
 
   @override
@@ -322,132 +329,602 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
   }
 
   Widget _buildDevicesTab(bool isMobile) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(isMobile ? 16 : 24),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-          ),
-          borderRadius: BorderRadius.circular(isMobile ? 16 : 24),
-          border: Border.all(color: AppColors.surfaceDark),
-        ),
-        padding: EdgeInsets.all(isMobile ? 16 : 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Manage Devices',
-              style: TextStyle(
-                fontSize: isMobile ? 16 : 20,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
+    return BlocBuilder<DeviceBloc, DeviceState>(
+      builder: (context, state) {
+        if (state is DeviceLoading) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.primary),
+          );
+        }
+
+        if (state is DeviceError) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.error_outline, size: 64, color: AppColors.error),
+                const SizedBox(height: 16),
+                Text(state.message, style: const TextStyle(color: AppColors.textPrimary)),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => context.read<DeviceBloc>().add(DeviceLoadRequested()),
+                  child: const Text('Retry'),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'View and manage devices that have access to your account',
-              style: TextStyle(
-                fontSize: isMobile ? 11 : 13,
-                color: AppColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Center(
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.devices,
-                    size: isMobile ? 48 : 64,
-                    color: AppColors.textSecondary.withValues(alpha: 0.5),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Devices feature coming soon',
-                    style: TextStyle(
-                      fontSize: isMobile ? 14 : 16,
-                      color: AppColors.textSecondary,
+          );
+        }
+
+        if (state is DeviceLoaded) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(isMobile ? 16 : 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Container(
+                  padding: EdgeInsets.all(isMobile ? 16 : 20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
                     ),
+                    borderRadius: BorderRadius.circular(isMobile ? 16 : 20),
+                    border: Border.all(color: AppColors.surfaceDark),
                   ),
-                ],
+                  child: Row(
+                    children: [
+                      Icon(Icons.devices, color: AppColors.blue400, size: isMobile ? 24 : 28),
+                      SizedBox(width: isMobile ? 12 : 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Manage Devices',
+                              style: TextStyle(
+                                fontSize: isMobile ? 18 : 22,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${state.devices.length} device(s) connected',
+                              style: TextStyle(
+                                fontSize: isMobile ? 12 : 14,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: isMobile ? 16 : 24),
+
+                // Devices List
+                if (state.devices.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(48),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.devices_other,
+                            size: isMobile ? 48 : 64,
+                            color: AppColors.textSecondary.withValues(alpha: 0.5),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'No devices found',
+                            style: TextStyle(
+                              fontSize: isMobile ? 16 : 18,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  ...state.devices.map((device) => _buildDeviceCard(device, isMobile)),
+              ],
+            ),
+          );
+        }
+
+        return const SizedBox.shrink();
+      },
+    );
+  }
+
+  Widget _buildDeviceCard(dynamic device, bool isMobile) {
+    final isCurrent = device.isCurrent ?? false;
+    final lastUsed = device.lastUsedAt != null
+        ? DateFormat('MMM d, yyyy \'at\' h:mm a').format(device.lastUsedAt!)
+        : 'Never';
+
+    return Container(
+      margin: EdgeInsets.only(bottom: isMobile ? 12 : 16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+        ),
+        borderRadius: BorderRadius.circular(isMobile ? 16 : 20),
+        border: Border.all(
+          color: isCurrent ? AppColors.blue400.withValues(alpha: 0.5) : AppColors.surfaceDark,
+          width: isCurrent ? 2 : 1,
+        ),
+      ),
+      padding: EdgeInsets.all(isMobile ? 16 : 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.blue600.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  _getDeviceIcon(device.deviceType),
+                  color: AppColors.blue400,
+                  size: isMobile ? 24 : 28,
+                ),
+              ),
+              SizedBox(width: isMobile ? 12 : 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            device.deviceName ?? 'Unknown Device',
+                            style: TextStyle(
+                              fontSize: isMobile ? 16 : 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (isCurrent)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.blue600,
+                              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                            ),
+                            child: const Text(
+                              'CURRENT',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${device.os ?? 'Unknown'} • ${device.browser ?? 'Unknown'}',
+                      style: TextStyle(
+                        fontSize: isMobile ? 12 : 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: isMobile ? 12 : 16),
+          Row(
+            children: [
+              Expanded(
+                child: _buildDeviceInfo('IP Address', device.ipAddress ?? 'N/A', isMobile),
+              ),
+              SizedBox(width: isMobile ? 12 : 16),
+              Expanded(
+                child: _buildDeviceInfo('Last Used', lastUsed, isMobile),
+              ),
+            ],
+          ),
+          if (!isCurrent) ...[
+            SizedBox(height: isMobile ? 12 : 16),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  _showRemoveDeviceDialog(context, device);
+                },
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('Remove Device'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                  padding: EdgeInsets.symmetric(vertical: isMobile ? 12 : 14),
+                ),
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  IconData _getDeviceIcon(String? deviceType) {
+    switch (deviceType?.toLowerCase()) {
+      case 'mobile':
+        return Icons.phone_android;
+      case 'tablet':
+        return Icons.tablet;
+      case 'desktop':
+        return Icons.computer;
+      case 'tv':
+        return Icons.tv;
+      default:
+        return Icons.devices;
+    }
+  }
+
+  Widget _buildDeviceInfo(String label, String value, bool isMobile) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: isMobile ? 11 : 12,
+            color: AppColors.textSecondary,
+          ),
         ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: isMobile ? 13 : 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+
+  void _showRemoveDeviceDialog(BuildContext context, dynamic device) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        ),
+        title: const Text(
+          'Remove Device?',
+          style: TextStyle(color: AppColors.textPrimary),
+        ),
+        content: Text(
+          'Are you sure you want to remove "${device.deviceName ?? 'this device'}"?',
+          style: const TextStyle(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              context.read<DeviceBloc>().add(
+                    DeviceRemoveRequested(uuid: device.uuid),
+                  );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+            ),
+            child: const Text('Remove'),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildSubscriptionTab(bool isMobile) {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(isMobile ? 16 : 24),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-          ),
-          borderRadius: BorderRadius.circular(isMobile ? 16 : 24),
-          border: Border.all(color: AppColors.surfaceDark),
+    return BlocBuilder<SubscriptionBloc, SubscriptionState>(
+      builder: (context, state) {
+        if (state is SubscriptionLoading) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.primary),
+          );
+        }
+
+        if (state is SubscriptionError) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.error_outline, size: 64, color: AppColors.error),
+                const SizedBox(height: 16),
+                Text(state.message, style: const TextStyle(color: AppColors.textPrimary)),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: () => context.read<SubscriptionBloc>().add(SubscriptionLoadRequested()),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        if (state is SubscriptionLoaded) {
+          final subscription = state.subscription;
+          final package = subscription.package;
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(isMobile ? 16 : 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Current Plan Card
+                Container(
+                  padding: EdgeInsets.all(isMobile ? 20 : 28),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF1E40AF), Color(0xFF7C3AED)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(isMobile ? 20 : 24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.blue600.withValues(alpha: 0.3),
+                        blurRadius: 20,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Current Plan',
+                                style: TextStyle(
+                                  fontSize: isMobile ? 14 : 16,
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                package?.title ?? 'Unknown Plan',
+                                style: TextStyle(
+                                  fontSize: isMobile ? 24 : 32,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                          _buildStatusBadge(subscription?.status ?? 'inactive'),
+                        ],
+                      ),
+                      SizedBox(height: isMobile ? 16 : 20),
+                      if (package != null && subscription != null) ...[
+                        Text(
+                          subscription.billingCycle == 'monthly'
+                              ? '\$${package.priceMonthly.toStringAsFixed(2)}/month'
+                              : '\$${package.priceYearly.toStringAsFixed(2)}/year',
+                          style: TextStyle(
+                            fontSize: isMobile ? 20 : 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          subscription.isTrial ? 'Trial Period' : 'Billed ${subscription.billingCycle}',
+                          style: TextStyle(
+                            fontSize: isMobile ? 12 : 14,
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(height: isMobile ? 20 : 24),
+
+                // Subscription Details
+                Container(
+                  padding: EdgeInsets.all(isMobile ? 16 : 20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                    ),
+                    borderRadius: BorderRadius.circular(isMobile ? 16 : 20),
+                    border: Border.all(color: AppColors.surfaceDark),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Subscription Details',
+                        style: TextStyle(
+                          fontSize: isMobile ? 16 : 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      SizedBox(height: isMobile ? 16 : 20),
+                      if (subscription != null) ...[
+                        _buildDetailRow(
+                          'Started',
+                          DateFormat('MMM d, yyyy').format(subscription.startedAt),
+                          isMobile,
+                        ),
+                        SizedBox(height: isMobile ? 12 : 16),
+                        _buildDetailRow(
+                          'Current Period',
+                          '${DateFormat('MMM d').format(subscription.currentPeriodStart)} - ${DateFormat('MMM d, yyyy').format(subscription.currentPeriodEnd)}',
+                          isMobile,
+                        ),
+                        if (subscription.expiresAt != null) ...[
+                          SizedBox(height: isMobile ? 12 : 16),
+                          _buildDetailRow(
+                            'Expires',
+                            DateFormat('MMM d, yyyy').format(subscription.expiresAt!),
+                            isMobile,
+                          ),
+                        ],
+                        if (subscription.cancelledAt != null) ...[
+                          SizedBox(height: isMobile ? 12 : 16),
+                          _buildDetailRow(
+                            'Cancelled',
+                            DateFormat('MMM d, yyyy').format(subscription.cancelledAt!),
+                            isMobile,
+                          ),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
+                SizedBox(height: isMobile ? 20 : 24),
+
+                // Plan Features
+                if (package != null && package.features != null && package.features!.isNotEmpty)
+                  Container(
+                    padding: EdgeInsets.all(isMobile ? 16 : 20),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                      ),
+                      borderRadius: BorderRadius.circular(isMobile ? 16 : 20),
+                      border: Border.all(color: AppColors.surfaceDark),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Plan Features',
+                          style: TextStyle(
+                            fontSize: isMobile ? 16 : 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: isMobile ? 12 : 16),
+                        ...package.features!.map((feature) => Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.check_circle,
+                                    color: AppColors.success,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      feature,
+                                      style: TextStyle(
+                                        fontSize: isMobile ? 13 : 15,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )),
+                      ],
+                    ),
+                  ),
+                SizedBox(height: isMobile ? 20 : 24),
+
+                // Action Buttons
+                if (subscription != null && subscription.isActive && subscription.cancelledAt == null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showCancelSubscriptionDialog(context),
+                      icon: const Icon(Icons.cancel_outlined),
+                      label: const Text('Cancel Subscription'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        side: const BorderSide(color: AppColors.error),
+                        padding: EdgeInsets.symmetric(vertical: isMobile ? 14 : 16),
+                      ),
+                    ),
+                  ),
+                if (subscription != null && subscription.isCancelled)
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        context.read<SubscriptionBloc>().add(SubscriptionRenewRequested());
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Renew Subscription'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.blue600,
+                        padding: EdgeInsets.symmetric(vertical: isMobile ? 14 : 16),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
+
+        return const SizedBox.shrink();
+      },
+    );
+  }
+
+  void _showCancelSubscriptionDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
         ),
-        padding: EdgeInsets.all(isMobile ? 24 : 48),
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.card_membership,
-                size: isMobile ? 48 : 64,
-                color: AppColors.textSecondary.withValues(alpha: 0.5),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'No Active Subscription',
-                style: TextStyle(
-                  fontSize: isMobile ? 18 : 24,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Subscribe to unlock unlimited streaming',
-                style: TextStyle(
-                  fontSize: isMobile ? 12 : 14,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Pricing page coming soon')),
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isMobile ? 24 : 32,
-                    vertical: isMobile ? 12 : 16,
-                  ),
-                  backgroundColor: AppColors.blue600,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-                  ),
-                ),
-                child: Text(
-                  'View Plans',
-                  style: TextStyle(
-                    fontSize: isMobile ? 14 : 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        title: const Text(
+          'Cancel Subscription?',
+          style: TextStyle(color: AppColors.textPrimary),
         ),
+        content: const Text(
+          'Are you sure you want to cancel your subscription? You will lose access at the end of your current billing period.',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Keep Subscription'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              context.read<SubscriptionBloc>().add(SubscriptionCancelRequested());
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+            ),
+            child: const Text('Cancel Subscription'),
+          ),
+        ],
       ),
     );
   }

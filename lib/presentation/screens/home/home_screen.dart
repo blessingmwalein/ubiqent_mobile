@@ -4,6 +4,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive_utils.dart';
 import '../../../data/models/content_model.dart';
 import '../../../injection_container.dart';
+import '../../blocs/favorites/favorites_bloc.dart';
+import '../../blocs/favorites/favorites_event.dart';
 import '../../blocs/home/home_bloc.dart';
 import '../../blocs/home/home_event.dart';
 import '../../blocs/home/home_state.dart';
@@ -15,7 +17,6 @@ import '../../widgets/content/hero_carousel.dart';
 import '../../widgets/navigation/app_drawer.dart';
 import '../../widgets/navigation/bottom_nav_bar.dart';
 import '../content/content_detail_screen.dart';
-import '../library/library_screen.dart';
 import '../player/video_player_screen.dart';
 import '../search/search_screen.dart';
 
@@ -90,8 +91,28 @@ class _HomeScreenState extends State<HomeScreen> {
       content: content,
       onContentTap: (content) => _navigateToContentDetail(context, content),
       onPlay: (content) => _navigateToPlayer(context, content),
-      onAddToWatchlist: (content) => debugPrint('Add to watchlist: ${content.title}'),
-      onRemoveFromWatchlist: (content) => debugPrint('Remove from watchlist: ${content.title}'),
+      onAddToWatchlist: (content) {
+        final profileState = context.read<ProfileBloc>().state;
+        if (profileState is ProfileLoaded && profileState.currentProfile != null) {
+          context.read<FavoritesBloc>().add(
+                FavoriteToggleRequested(
+                  contentId: content.id,
+                  profileId: profileState.currentProfile!.id,
+                ),
+              );
+        }
+      },
+      onRemoveFromWatchlist: (content) {
+        final profileState = context.read<ProfileBloc>().state;
+        if (profileState is ProfileLoaded && profileState.currentProfile != null) {
+          context.read<FavoritesBloc>().add(
+                FavoriteToggleRequested(
+                  contentId: content.id,
+                  profileId: profileState.currentProfile!.id,
+                ),
+              );
+        }
+      },
       onInfo: (content) => _navigateToContentDetail(context, content),
     );
   }
@@ -311,7 +332,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   _navigateToContentDetail(context, content);
                 },
                 onAddToWatchlist: (content) {
-                  debugPrint('Add to watchlist: ${content.title}');
+                  final profileState = context.read<ProfileBloc>().state;
+                  if (profileState is ProfileLoaded && profileState.currentProfile != null) {
+                    context.read<FavoritesBloc>().add(
+                          FavoriteToggleRequested(
+                            contentId: content.id,
+                            profileId: profileState.currentProfile!.id,
+                          ),
+                        );
+                  }
                 },
               ),
             ),
@@ -470,7 +499,30 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildLibraryTab() {
-    return const LibraryScreen();
+    // Navigate to My List screen
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_currentIndex == 2) {
+        Navigator.pushNamed(context, '/my-list').then((_) {
+          // Return to home tab after coming back
+          if (mounted) {
+            setState(() {
+              _currentIndex = 0;
+            });
+          }
+        });
+      }
+    });
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: AppColors.backgroundGradient,
+      ),
+      child: const Center(
+        child: CircularProgressIndicator(
+          color: AppColors.primary,
+        ),
+      ),
+    );
   }
 
   Widget _buildProfileTab() {

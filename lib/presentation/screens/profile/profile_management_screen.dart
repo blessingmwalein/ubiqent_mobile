@@ -7,6 +7,7 @@ import '../../../core/utils/responsive_utils.dart';
 import '../../blocs/profile/profile_bloc.dart';
 import '../../blocs/profile/profile_event.dart';
 import '../../blocs/profile/profile_state.dart';
+import 'create_edit_profile_screen.dart';
 
 class ProfileManagementScreen extends StatefulWidget {
   const ProfileManagementScreen({super.key});
@@ -17,10 +18,63 @@ class ProfileManagementScreen extends StatefulWidget {
 }
 
 class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
+  String? _profileToDelete;
+
   @override
   void initState() {
     super.initState();
     context.read<ProfileBloc>().add(ProfileLoadRequested());
+  }
+
+  void _showPinDialog(BuildContext context, dynamic profile) {
+    final pinController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        ),
+        title: Text(
+          'Enter PIN for ${profile.name}',
+          style: const TextStyle(color: AppColors.textPrimary),
+        ),
+        content: TextField(
+          controller: pinController,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          style: const TextStyle(color: AppColors.textPrimary),
+          decoration: const InputDecoration(
+            hintText: 'Enter 4-digit PIN',
+            hintStyle: TextStyle(color: AppColors.textSecondary),
+            counterText: '',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              context.read<ProfileBloc>().add(
+                    ProfileSwitchRequested(
+                      uuid: profile.uuid,
+                      pin: pinController.text,
+                    ),
+                  );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.blue600,
+            ),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -48,7 +102,6 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
       body: BlocConsumer<ProfileBloc, ProfileState>(
         listener: (context, state) {
           if (state is ProfileSwitched) {
-            // Show success message
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text('Switched to ${state.profile.name}'),
@@ -56,12 +109,17 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                 duration: const Duration(seconds: 1),
               ),
             );
-            
-            // Reload profiles to update current profile
             context.read<ProfileBloc>().add(ProfileLoadRequested());
-            
-            // Go back to previous screen
             Navigator.pop(context);
+          } else if (state is ProfileDeleted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Profile deleted successfully! 🗑️'),
+                backgroundColor: Colors.green,
+              ),
+            );
+            setState(() => _profileToDelete = null);
+            context.read<ProfileBloc>().add(ProfileLoadRequested());
           } else if (state is ProfileError) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -69,8 +127,6 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                 backgroundColor: AppColors.error,
               ),
             );
-            
-            // Reload profiles after error
             context.read<ProfileBloc>().add(ProfileLoadRequested());
           }
         },
@@ -151,24 +207,31 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                                   ...state.profiles.map((profile) {
                                     return _buildProfileCard(
                                       context: context,
-                                      name: profile.name,
-                                      avatarUrl: profile.avatarUrl,
+                                      profile: profile,
                                       isKids: profile.isKids ?? false,
                                       isCurrent: state.currentProfile?.uuid == profile.uuid,
                                       isMobile: isMobile,
-                                      onTap: () {
-                                        // Don't switch if already current profile
-                                        if (state.currentProfile?.uuid != profile.uuid) {
-                                          context.read<ProfileBloc>().add(
-                                                ProfileSwitchRequested(uuid: profile.uuid),
-                                              );
+                                      onEdit: () async {
+                                        final result = await Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => CreateEditProfileScreen(
+                                              profile: profile,
+                                              isEdit: true,
+                                            ),
+                                          ),
+                                        );
+                                        if (result == true && context.mounted) {
+                                          context.read<ProfileBloc>().add(ProfileLoadRequested());
                                         }
+                                      },
+                                      onDelete: () {
+                                        setState(() => _profileToDelete = profile.uuid);
                                       },
                                     );
                                   }),
                                   
                                   // Add Profile Button
-                                  if (state.profiles.length < 5)
+                                  if (state.profiles.length < 4)
                                     _buildAddProfileCard(
                                       context: context,
                                       isMobile: isMobile,
@@ -218,29 +281,39 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
           return const SizedBox.shrink();
         },
       ),
+      bottomSheet: _profileToDelete != null ? _buildDeleteDialog() : null,
     );
   }
 
   Widget _buildProfileCard({
     required BuildContext context,
-    required String name,
-    String? avatarUrl,
+    required dynamic profile,
     required bool isKids,
     required bool isCurrent,
     required bool isMobile,
-    required VoidCallback onTap,
+    required VoidCallback onEdit,
+    required VoidCallback onDelete,
   }) {
+    final name = profile.name;
     final cardSize = isMobile ? 96.0 : (ResponsiveUtils.isDesktop(context) ? 144.0 : 128.0);
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          child: Column(
+      child: Stack(
+        children: [
+          GestureDetector(
+            onTap: () {
+              // Switch to this profile
+              if (profile.pinEnabled == true) {
+                _showPinDialog(context, profile);
+              } else {
+                context.read<ProfileBloc>().add(
+                      ProfileSwitchRequested(uuid: profile.uuid),
+                    );
+              }
+            },
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Avatar Container
@@ -373,8 +446,64 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                 ),
               ),
             ],
+            ),
           ),
-        ),
+
+          // Edit and Delete Buttons
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Row(
+              children: [
+                // Edit Button
+                GestureDetector(
+                  onTap: onEdit,
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.blue600,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 8,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.edit,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // Delete Button
+                GestureDetector(
+                  onTap: onDelete,
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.error,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 8,
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.delete,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -388,12 +517,15 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Create profile feature coming soon'),
+        onTap: () async {
+          final result = await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => const CreateEditProfileScreen(),
             ),
           );
+          if (result == true && context.mounted) {
+            context.read<ProfileBloc>().add(ProfileLoadRequested());
+          }
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -442,6 +574,114 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                     : AppTextStyles.bodyLarge(color: AppColors.textSecondary),
                 textAlign: TextAlign.center,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDeleteDialog() {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+        ),
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(24),
+          topRight: Radius.circular(24),
+        ),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+      ),
+      padding: const EdgeInsets.all(24),
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.delete_outline,
+                size: 32,
+                color: AppColors.error,
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Delete Profile?',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'This action cannot be undone.',
+              style: TextStyle(
+                fontSize: 14,
+                color: AppColors.textSecondary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      setState(() => _profileToDelete = null);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.surfaceDark,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                      ),
+                    ),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      if (_profileToDelete != null) {
+                        context.read<ProfileBloc>().add(
+                              ProfileDeleteRequested(uuid: _profileToDelete!),
+                            );
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.error,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+                      ),
+                    ),
+                    child: const Text(
+                      'Delete',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

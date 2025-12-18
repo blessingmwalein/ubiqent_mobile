@@ -9,6 +9,8 @@ import '../../blocs/profile/profile_bloc.dart';
 import '../../blocs/profile/profile_event.dart';
 import '../../blocs/profile/profile_state.dart';
 import '../home/home_screen.dart';
+import 'create_edit_profile_screen.dart';
+import 'profile_management_screen.dart';
 
 class ProfileSelectionScreen extends StatefulWidget {
   const ProfileSelectionScreen({super.key});
@@ -22,6 +24,69 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
   void initState() {
     super.initState();
     context.read<ProfileBloc>().add(ProfileLoadRequested());
+  }
+
+  void _handleProfileSwitch(BuildContext context, dynamic profile) {
+    // If profile has PIN, show PIN dialog
+    if (profile.pinEnabled == true) {
+      _showPinDialog(context, profile);
+    } else {
+      // Switch directly
+      context.read<ProfileBloc>().add(
+            ProfileSwitchRequested(uuid: profile.uuid),
+          );
+    }
+  }
+
+  void _showPinDialog(BuildContext context, dynamic profile) {
+    final pinController = TextEditingController();
+    
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+        ),
+        title: Text(
+          'Enter PIN for ${profile.name}',
+          style: const TextStyle(color: AppColors.textPrimary),
+        ),
+        content: TextField(
+          controller: pinController,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          style: const TextStyle(color: AppColors.textPrimary),
+          decoration: const InputDecoration(
+            hintText: 'Enter 4-digit PIN',
+            hintStyle: TextStyle(color: AppColors.textSecondary),
+            counterText: '',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              context.read<ProfileBloc>().add(
+                    ProfileSwitchRequested(
+                      uuid: profile.uuid,
+                      pin: pinController.text,
+                    ),
+                  );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.blue600,
+            ),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -157,17 +222,16 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                             name: profile.name,
                             avatarUrl: profile.avatarUrl,
                             isKids: profile.isKids ?? false,
+                            isPinEnabled: profile.pinEnabled ?? false,
                             isMobile: isMobile,
                             onTap: () {
-                              context.read<ProfileBloc>().add(
-                                    ProfileSwitchRequested(uuid: profile.uuid),
-                                  );
+                              _handleProfileSwitch(context, profile);
                             },
                           );
                         }),
                         
                         // Add Profile Button
-                        if (state.profiles.length < 5)
+                        if (state.profiles.length < 4)
                           _buildAddProfileCard(
                             context: context,
                             isMobile: isMobile,
@@ -183,8 +247,11 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                 padding: EdgeInsets.all(isMobile ? 24 : 32),
                 child: OutlinedButton(
                   onPressed: () {
-                    // TODO: Navigate to manage profiles
-                    debugPrint('Manage profiles');
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ProfileManagementScreen(),
+                      ),
+                    );
                   },
                   style: OutlinedButton.styleFrom(
                     padding: EdgeInsets.symmetric(
@@ -219,6 +286,7 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     required String name,
     String? avatarUrl,
     required bool isKids,
+    required bool isPinEnabled,
     required bool isMobile,
     required VoidCallback onTap,
   }) {
@@ -362,6 +430,32 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
                           ),
                         ),
                       ),
+
+                    // PIN Badge
+                    if (isPinEnabled)
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.7),
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.3),
+                                blurRadius: 4,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.lock,
+                            size: 16,
+                            color: AppColors.warning,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -397,9 +491,15 @@ class _ProfileSelectionScreenState extends State<ProfileSelectionScreen> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () {
-          // TODO: Navigate to create profile
-          debugPrint('Add profile');
+        onTap: () async {
+          final result = await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => const CreateEditProfileScreen(),
+            ),
+          );
+          if (result == true && context.mounted) {
+            context.read<ProfileBloc>().add(ProfileLoadRequested());
+          }
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,

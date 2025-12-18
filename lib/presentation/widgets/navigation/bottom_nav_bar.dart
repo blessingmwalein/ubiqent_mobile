@@ -46,9 +46,9 @@ class CustomBottomNavBar extends StatelessWidget {
             label: 'Search',
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.video_library_outlined),
-            activeIcon: Icon(Icons.video_library),
-            label: 'Library',
+            icon: Icon(Icons.bookmark_border),
+            activeIcon: Icon(Icons.bookmark),
+            label: 'My List',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.account_circle_outlined),

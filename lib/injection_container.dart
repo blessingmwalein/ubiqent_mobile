@@ -9,17 +9,29 @@ import 'data/data_sources/local/auth_local_data_source.dart';
 import 'data/data_sources/local/profile_local_data_source.dart';
 import 'data/data_sources/remote/auth_remote_data_source.dart';
 import 'data/data_sources/remote/content_remote_data_source.dart';
+import 'data/data_sources/remote/device_remote_data_source.dart';
+import 'data/data_sources/remote/favorites_remote_data_source.dart';
+import 'data/data_sources/remote/interest_remote_data_source.dart';
 import 'data/data_sources/remote/playback_remote_data_source.dart';
 import 'data/data_sources/remote/profile_remote_data_source.dart';
+import 'data/data_sources/remote/subscription_remote_data_source.dart';
 import 'data/repositories/auth_repository_impl.dart';
 import 'data/repositories/content_repository_impl.dart';
+import 'data/repositories/device_repository_impl.dart';
+import 'data/repositories/favorites_repository_impl.dart';
+import 'data/repositories/interest_repository_impl.dart';
 import 'data/repositories/playback_repository_impl.dart';
 import 'data/repositories/profile_repository_impl.dart';
+import 'data/repositories/subscription_repository_impl.dart';
 import 'presentation/blocs/auth/auth_bloc.dart';
 import 'presentation/blocs/content/content_bloc.dart';
+import 'presentation/blocs/device/device_bloc.dart';
+import 'presentation/blocs/favorites/favorites_bloc.dart';
 import 'presentation/blocs/home/home_bloc.dart';
+import 'presentation/blocs/interests/interests_bloc.dart';
 import 'presentation/blocs/playback/playback_bloc.dart';
 import 'presentation/blocs/profile/profile_bloc.dart';
+import 'presentation/blocs/subscription/subscription_bloc.dart';
 
 final sl = GetIt.instance;
 
@@ -27,6 +39,10 @@ Future<void> init() async {
   // ============ BLoCs ============
   sl.registerFactory(() => AuthBloc(authRepository: sl()));
   sl.registerFactory(() => ProfileBloc(profileRepository: sl()));
+  sl.registerFactory(() => InterestsBloc(interestRepository: sl()));
+  sl.registerFactory(() => FavoritesBloc(favoritesRepository: sl()));
+  sl.registerFactory(() => DeviceBloc(deviceRepository: sl()));
+  sl.registerFactory(() => SubscriptionBloc(subscriptionRepository: sl()));
   sl.registerFactory(() => ContentBloc(contentRepository: sl()));
   sl.registerFactory(() => HomeBloc(contentRepository: sl()));
   sl.registerFactory(() => PlaybackBloc(playbackRepository: sl()));
@@ -44,6 +60,34 @@ Future<void> init() async {
     () => ProfileRepositoryImpl(
       remoteDataSource: sl(),
       localDataSource: sl(),
+      networkInfo: sl(),
+    ),
+  );
+
+  sl.registerLazySingleton<InterestRepository>(
+    () => InterestRepositoryImpl(
+      remoteDataSource: sl(),
+      networkInfo: sl(),
+    ),
+  );
+
+  sl.registerLazySingleton<FavoritesRepository>(
+    () => FavoritesRepositoryImpl(
+      remoteDataSource: sl(),
+      networkInfo: sl(),
+    ),
+  );
+
+  sl.registerLazySingleton<DeviceRepository>(
+    () => DeviceRepositoryImpl(
+      remoteDataSource: sl(),
+      networkInfo: sl(),
+    ),
+  );
+
+  sl.registerLazySingleton<SubscriptionRepository>(
+    () => SubscriptionRepositoryImpl(
+      remoteDataSource: sl(),
       networkInfo: sl(),
     ),
   );
@@ -70,6 +114,22 @@ Future<void> init() async {
 
   sl.registerLazySingleton<ProfileRemoteDataSource>(
     () => ProfileRemoteDataSourceImpl(sl()),
+  );
+
+  sl.registerLazySingleton<InterestRemoteDataSource>(
+    () => InterestRemoteDataSourceImpl(sl()),
+  );
+
+  sl.registerLazySingleton<FavoritesRemoteDataSource>(
+    () => FavoritesRemoteDataSourceImpl(sl()),
+  );
+
+  sl.registerLazySingleton<DeviceRemoteDataSource>(
+    () => DeviceRemoteDataSourceImpl(sl()),
+  );
+
+  sl.registerLazySingleton<SubscriptionRemoteDataSource>(
+    () => SubscriptionRemoteDataSourceImpl(sl()),
   );
 
   sl.registerLazySingleton<ContentRemoteDataSource>(
